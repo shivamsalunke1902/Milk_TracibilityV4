@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Smart Milk Traceability Dashboard</title>
+
+  <!-- Tailwind (CDN allowed as you requested) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Chart.js (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- System font fallback — kept Google fonts optional (you can remove if desired) -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    /* Slight restyling from original — colors & spacing adjusted for uniqueness */
+    :root{
+      --accent-1: #2563eb; /* blue */
+      --accent-2: #0ea5a4; /* teal */
+      --muted: #6b7280;
+      --card-bg: rgba(255,255,255,0.95);
+      --glass: rgba(255,255,255,0.6);
+    }
+
+    html,body { height:100%; margin:0; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial; background: linear-gradient(180deg, #f7fbff 0%, #f6faf8 100%); color:#111827; }
+
+    /* Header tweaks */
+    header {
+      background: linear-gradient(90deg, var(--accent-2), #6d28d9); /* teal -> purple */
+      color: white;
+    }
+
+    /* Keep original layout but slightly soften card shadows and radii */
+    .card-bg {
+      background: var(--card-bg);
+      border-radius: 14px;
+      box-shadow: 0 6px 20px rgba(15,23,42,0.06);
+      border: 1px solid rgba(15,23,42,0.03);
+    }
+
+    /* Animated counter style */
+    .animated-counter { font-variant-numeric: tabular-nums; }
+
+    /* Timeline center-line adapted */
+    .timeline-container { position: relative; padding: 1rem 0; }
+    .timeline-container::before {
+      content: ''; position: absolute; left: 50%; transform: translateX(-50%); width: 3px; height: 100%; background: linear-gradient(#e6eefb,#f3f8f2);
+      border-radius: 2px;
+    }
+    .timeline-item { position: relative; margin-bottom: 2rem; }
+    .timeline-item::after {
+      content:''; position:absolute; left:50%; transform:translateX(-50%); top:10px; width:14px; height:14px; background:var(--accent-1); border-radius:50%; border: 3px solid white;
+      box-shadow: 0 2px 6px rgba(15,23,42,0.08);
+    }
+    @media (max-width: 768px) {
+      .timeline-container::before { left: 20px; transform:none; }
+      .timeline-item::after { left: 20px; transform:none; }
+    }
+
+    /* Small utilities for placeholder / empty states */
+    .empty-state { color: var(--muted); padding: 20px; text-align:center; border-radius: 10px; background: linear-gradient(180deg, rgba(250,250,250,0.6), rgba(245,247,255,0.6)); border:1px dashed rgba(99,102,241,0.08); }
+
+    /* Modal */
+    #alert-modal .modal-card { max-width:520px; width:100%; border-radius:12px; }
+
+    /* Minor responsive tweaks to make spacing a little different from original */
+    @media (max-width: 1024px) {
+      .container { padding-left: 12px; padding-right: 12px; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col text-gray-800">
+
+  <!-- Header and Nav -->
+  <header class="sticky top-0 z-50 p-4 shadow-md">
+    <div class="container mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <a href="#admin" id="home-link" class="text-white no-underline">
+          <h1 class="text-2xl sm:text-3xl font-semibold">MilkTrace Dashboard</h1>
+        </a>
+      </div>
+
+      <div id="nav-menu" class="flex items-center gap-2">
+        <span id="live-clock" class="hidden md:block text-sm text-white/90"></span>
+        <button id="refresh-data" class="text-sm bg-white/10 hover:bg-white/20 px-3 py-1 rounded-full text-white">Refresh</button>
+
+        <nav class="flex gap-2 ml-2 flex-wrap">
+          <a href="#admin" class="nav-link px-3 py-1 rounded-lg text-sm bg-white/10 text-white">Admin</a>
+          <a href="#farmer" class="nav-link px-3 py-1 rounded-lg text-sm text-white/90 hover:bg-white/10">Farmer</a>
+          <a href="#storage" class="nav-link px-3 py-1 rounded-lg text-sm text-white/90 hover:bg-white/10">Storage</a>
+          <a href="#transport" class="nav-link px-3 py-1 rounded-lg text-sm text-white/90 hover:bg-white/10">Transport</a>
+          <a href="#processing" class="nav-link px-3 py-1 rounded-lg text-sm text-white/90 hover:bg-white/10">Processing</a>
+          <a href="#customer" class="nav-link px-3 py-1 rounded-lg text-sm text-white/90 hover:bg-white/10">Customer</a>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main -->
+  <main class="container mx-auto p-6 flex-grow">
+
+    <!-- Admin -->
+    <section id="admin" class="dashboard-section active">
+      <h2 class="text-2xl font-semibold mb-6">Admin Dashboard</h2>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+        <div class="card-bg p-6 rounded-xl transition-transform">
+          <h3 class="text-sm text-gray-500">Total Farmers Registered</h3>
+          <p id="card-farmers" class="text-3xl font-bold mt-3 animated-counter">0</p>
+        </div>
+
+        <div class="card-bg p-6 rounded-xl">
+          <h3 class="text-sm text-gray-500">Daily Milk Collection (L)</h3>
+          <p id="card-collection" class="text-3xl font-bold mt-3 animated-counter">0</p>
+        </div>
+
+        <div class="card-bg p-6 rounded-xl">
+          <h3 class="text-sm text-gray-500">Bills Generated Today</h3>
+          <p id="card-bills" class="text-3xl font-bold mt-3 animated-counter">0</p>
+        </div>
+
+        <div class="card-bg p-6 rounded-xl">
+          <h3 class="text-sm text-gray-500">Active Alerts</h3>
+          <p id="card-alerts" class="text-3xl font-bold mt-3 animated-counter">0</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="card-bg p-6 rounded-xl">
+          <h3 class="text-lg font-semibold mb-4">Weekly Collection Summary</h3>
+          <canvas id="weeklyCollectionChart" height="160"></canvas>
+          <div id="weekly-empty" class="mt-4 empty-state hidden">No weekly data — add data to display the chart.</div>
+        </div>
+
+        <div class="card-bg p-6 rounded-xl">
+          <h3 class="text-lg font-semibold mb-4">Milk Type Breakdown</h3>
+          <canvas id="milkTypeChart" height="160"></canvas>
+          <div id="type-empty" class="mt-4 empty-state hidden">No milk-type data available.</div>
+        </div>
+      </div>
+
+      <div class="mt-8">
+        <button id="download-admin-report" class="px-6 py-2 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-lg">Download Report</button>
+      </div>
+    </section>
+
+    <!-- Farmer -->
+    <section id="farmer" class="dashboard-section">
+      <h2 class="text-2xl font-semibold mb-6">Farmer Dashboard</h2>
+      <div class="card-bg p-6 rounded-xl">
+        <h3 class="text-lg mb-4">My Deliveries & Quality Reports</h3>
+        <input id="farmer-search" type="text" placeholder="Search by date, quantity, or status..." class="mb-4 p-2 rounded-lg border w-full" />
+        <div class="overflow-x-auto">
+          <table id="farmer-table" class="min-w-full leading-normal">
+            <thead>
+              <tr class="bg-gray-50">
+                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Date</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Quantity (L)</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Bill Status</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Bill Amount (₹)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <!-- initially empty - will populate when data is present -->
+            </tbody>
+          </table>
+
+          <div id="farmer-empty" class="mt-4 empty-state">No farmer deliveries yet — add entries to see them here.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Storage -->
+    <section id="storage" class="dashboard-section">
+      <h2 class="text-2xl font-semibold mb-6">Storage Manager Dashboard</h2>
+
+      <div id="storage-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <!-- dynamically created -->
+      </div>
+
+      <div class="mt-6 card-bg p-6 rounded-xl">
+        <h3 class="text-lg font-semibold mb-4">Live Alerts</h3>
+        <ul id="storage-alerts" class="space-y-2"></ul>
+        <div id="storage-empty" class="mt-4 empty-state hidden">No storage tanks configured yet.</div>
+      </div>
+    </section>
+
+    <!-- Transport -->
+    <section id="transport" class="dashboard-section">
+      <h2 class="text-2xl font-semibold mb-6">Transport Dashboard</h2>
+      <div class="card-bg p-6 rounded-xl">
+        <h3 class="text-lg mb-4">Active Transport Vehicles</h3>
+        <input id="transport-search" type="text" placeholder="Search by vehicle ID or route..." class="mb-4 p-2 rounded-lg border w-full" />
+        <div class="overflow-x-auto">
+          <table id="transport-table" class="min-w-full leading-normal">
+            <thead>
+              <tr class="bg-gray-50">
+                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Vehicle ID</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Route</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Temp (°C)</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <!-- initially empty -->
+            </tbody>
+          </table>
+
+          <div id="transport-empty" class="mt-4 empty-state">No active vehicle data yet.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Processing -->
+    <section id="processing" class="dashboard-section">
+      <h2 class="text-2xl font-semibold mb-6">Processing Dashboard</h2>
+      <div class="card-bg p-6 rounded-xl">
+        <h3 class="text-lg mb-4">Batch Management & Quality Check</h3>
+        <input id="processing-search" type="text" placeholder="Search by batch ID or type..." class="mb-4 p-2 rounded-lg border w-full" />
+        <div class="overflow-x-auto">
+          <table id="processing-table" class="min-w-full leading-normal">
+            <thead>
+              <tr class="bg-gray-50">
+                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Batch ID</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Source Tanks</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Lab Re-Check</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Processing Type</th>
+                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <!-- initially empty -->
+            </tbody>
+          </table>
+
+          <div id="processing-empty" class="mt-4 empty-state">No processing batches available.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Customer -->
+    <section id="customer" class="dashboard-section">
+      <h2 class="text-2xl font-semibold mb-6">Customer Transparency Dashboard</h2>
+
+      <div class="card-bg p-8 rounded-xl max-w-2xl mx-auto">
+        <h3 class="text-lg mb-4">Scan QR Code for Traceability</h3>
+
+        <div class="relative w-48 h-48 bg-gray-100 rounded-lg flex items-center justify-center mx-auto">
+          <img id="qr-image" src="https://placehold.co/192x192/000000/FFFFFF?text=QR+Code" alt="QR" class="w-44 h-44 rounded-md cursor-pointer" />
+          <div class="absolute inset-0 rounded-lg flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity" style="background: rgba(0,0,0,0.45);">
+            <span class="text-white font-semibold">Click to Scan</span>
+          </div>
+        </div>
+
+        <div id="traceability-results" class="hidden mt-6 text-sm">
+          <h4 class="font-semibold mb-2">Milk Traceability Report</h4>
+          <p><strong>Farmer Origin:</strong> <span id="farmer-origin-data"></span></p>
+          <p><strong>Collection Details:</strong> <span id="collection-date-data"></span></p>
+          <p><strong>Milk Parameters:</strong> <span id="parameters-data"></span></p>
+          <p><strong>Processing Details:</strong> <span id="processing-data"></span></p>
+          <p><strong>Nutritional Info:</strong> <span id="nutrition-data"></span></p>
+          <p><strong>Best Before:</strong> <span id="expiry-data"></span></p>
+          <div class="mt-4">
+            <button onclick="copyLink()" class="px-4 py-2 bg-green-600 text-white rounded-lg">Copy Traceability Link</button>
+          </div>
+        </div>
+
+        <div id="milk-journey-timeline" class="mt-8 timeline-container"></div>
+      </div>
+    </section>
+
+    <!-- Modal for Alerts -->
+    <div id="alert-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-50">
+      <div class="modal-card card-bg p-8">
+        <h3 class="text-xl font-bold mb-3">System Alert</h3>
+        <p id="alert-message" class="mb-6 text-gray-700">Placeholder</p>
+        <div class="flex justify-end">
+          <button onclick="closeModal()" class="px-6 py-2 rounded bg-indigo-600 text-white">OK</button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <footer class="text-center py-4">
+    <small class="text-gray-500">&copy; 2025 Milk Traceability</small>
+  </footer>
+
+  <script>
+    /**************************************************************
+     * Data model (initially empty / zeroed so UI shows placeholders)
+     *
+     * Add your data here (or via an API) and call updateDashboardData()
+     * to render it in the UI.
+     **************************************************************/
+    let dashboardData = {
+      admin: {
+        farmers: 0,
+        dailyCollection: 0,
+        billsGenerated: 0,
+        activeAlerts: 0,
+        weeklyCollection: [], // expect 7 values
+        milkType: [] // array of counts
+      },
+      storage: {
+        tanks: []
+      },
+      farmerEntries: [],    // list of {date, qty, status, amount}
+      transportVehicles: [],// list of vehicles
+      processingBatches: [] // list of batches
+    };
+
+    // Example traceability/journey placeholders (used only when QR clicked)
+    const traceabilityData = {
+      farmerOrigin: '',
+      collectionDate: '',
+      parameters: '',
+      processingDetails: '',
+      nutrition: '',
+      expiry: '',
+      transport: ''
+    };
+
+    const journeyData = []; // will be generated when needed
+
+    /**************************************************************
+     * Chart instances
+     **************************************************************/
+    let weeklyChart = null;
+    let milkChart = null;
+
+    /**************************************************************
+     * Utility: update counters and visibility
+     **************************************************************/
+    function updateDashboardValues() {
+      // Counters
+      document.getElementById('card-farmers').textContent = dashboardData.admin.farmers.toLocaleString();
+      document.getElementById('card-collection').textContent = dashboardData.admin.dailyCollection.toLocaleString();
+      document.getElementById('card-bills').textContent = dashboardData.admin.billsGenerated.toLocaleString();
+      document.getElementById('card-alerts').textContent = dashboardData.admin.activeAlerts.toLocaleString();
+
+      // Farmer table
+      const farmerTbody = document.querySelector('#farmer-table tbody');
+      farmerTbody.innerHTML = '';
+      if (dashboardData.farmerEntries && dashboardData.farmerEntries.length) {
+        document.getElementById('farmer-empty').classList.add('hidden');
+        dashboardData.farmerEntries.forEach(entry => {
+          const tr = document.createElement('tr');
+          tr.classList.add('cursor-pointer');
+          tr.innerHTML = `
+            <td class="px-4 py-3 border-b">${entry.date}</td>
+            <td class="px-4 py-3 border-b">${entry.qty}</td>
+            <td class="px-4 py-3 border-b">${entry.status}</td>
+            <td class="px-4 py-3 border-b">${entry.amount ?? '-'}</td>
+          `;
+          farmerTbody.appendChild(tr);
+        });
+      } else {
+        document.getElementById('farmer-empty').classList.remove('hidden');
+      }
+
+      // Transport table
+      const transportTbody = document.querySelector('#transport-table tbody');
+      transportTbody.innerHTML = '';
+      if (dashboardData.transportVehicles && dashboardData.transportVehicles.length) {
+        document.getElementById('transport-empty').classList.add('hidden');
+        dashboardData.transportVehicles.forEach(v => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td class="px-4 py-3 border-b">${v.id}</td>
+            <td class="px-4 py-3 border-b">${v.route}</td>
+            <td class="px-4 py-3 border-b">${v.temp}</td>
+            <td class="px-4 py-3 border-b">${v.status}</td>
+          `;
+          transportTbody.appendChild(tr);
+        });
+      } else {
+        document.getElementById('transport-empty').classList.remove('hidden');
+      }
+
+      // Processing table
+      const processingTbody = document.querySelector('#processing-table tbody');
+      processingTbody.innerHTML = '';
+      if (dashboardData.processingBatches && dashboardData.processingBatches.length) {
+        document.getElementById('processing-empty').classList.add('hidden');
+        dashboardData.processingBatches.forEach(b => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td class="px-4 py-3 border-b">${b.id}</td>
+            <td class="px-4 py-3 border-b">${b.source}</td>
+            <td class="px-4 py-3 border-b">${b.lab ?? '-'}</td>
+            <td class="px-4 py-3 border-b">${b.type}</td>
+            <td class="px-4 py-3 border-b">${b.status}</td>
+          `;
+          processingTbody.appendChild(tr);
+        });
+      } else {
+        document.getElementById('processing-empty').classList.remove('hidden');
+      }
+
+      // Storage cards
+      updateStorageDashboard();
+
+      // Charts
+      updateCharts();
+    }
+
+    /**************************************************************
+     * Storage rendering (complete & robust)
+     **************************************************************/
+    function updateStorageDashboard() {
+      const container = document.getElementById('storage-container');
+      const alertsList = document.getElementById('storage-alerts');
+      container.innerHTML = '';
+      alertsList.innerHTML = '';
+
+      if (!dashboardData.storage.tanks || !dashboardData.storage.tanks.length) {
+        document.getElementById('storage-empty').classList.remove('hidden');
+        return;
+      } else {
+        document.getElementById('storage-empty').classList.add('hidden');
+      }
+
+      dashboardData.storage.tanks.forEach(tank => {
+        const card = document.createElement('div');
+        const alertClass = tank.alert ? 'bg-red-50 border-l-4 border-red-500' : 'card-bg';
+        card.className = p-6 rounded-xl ${alertClass};
+
+        const statusColor = tank.status === 'Cooling' ? 'text-blue-600' : 'text-green-600';
+        card.innerHTML = `
+          <h3 class="text-xl font-semibold mb-2 ${tank.alert ? 'text-red-600' : 'text-gray-900'}">Tank ${tank.id}</h3>
+          <p class="text-sm text-gray-500 mb-4">Status: <span class="${statusColor} font-semibold">${tank.status}</span></p>
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <p class="text-lg font-bold">${tank.temp}°C</p>
+              <p class="text-sm text-gray-500">Temperature</p>
+            </div>
+            <div>
+              <p class="text-lg font-bold">${tank.humidity}%</p>
+              <p class="text-sm text-gray-500">Humidity</p>
+            </div>
+            <div>
+              <p class="text-lg font-bold">${tank.volume} L</p>
+              <p class="text-sm text-gray-500">Volume</p>
+            </div>
+          </div>
+        `;
+        container.appendChild(card);
+
+        if (tank.alert) {
+          const alertItem = document.createElement('li');
+          alertItem.className = 'p-3 bg-red-100 text-red-800 rounded-lg';
+          alertItem.textContent = High Temperature Alert: Tank ${tank.id} at ${tank.temp}°C;
+          alertsList.appendChild(alertItem);
+          speak(Critical Alert: Tank ${tank.id} temperature is high at ${tank.temp} degrees Celsius.);
+        }
+      });
+    }
+
+    /**************************************************************
+     * Charts (using Chart.js but guarded for empty/insufficient data)
+     **************************************************************/
+    function updateCharts() {
+      const weeklyCanvas = document.getElementById('weeklyCollectionChart').getContext('2d');
+      const typeCanvas = document.getElementById('milkTypeChart').getContext('2d');
+
+      // Safeguard: if weeklyCollection has length < 1, show empty placeholder
+      const weeklyData = Array.isArray(dashboardData.admin.weeklyCollection) ? dashboardData.admin.weeklyCollection : [];
+      const milkTypeData = Array.isArray(dashboardData.admin.milkType) ? dashboardData.admin.milkType : [];
+
+      // Destroy previous charts if exist
+      if (weeklyChart) { try { weeklyChart.destroy(); } catch(e) {} weeklyChart = null; }
+      if (milkChart) { try { milkChart.destroy(); } catch(e) {} milkChart = null; }
+
+      // Weekly Chart
+      if (weeklyData.length >= 1) {
+        document.getElementById('weekly-empty').classList.add('hidden');
+        const labels = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+        // If data length mismatched, pad/truncate to 7
+        const series = labels.map((l,i) => weeklyData[i] ?? 0);
+        weeklyChart = new Chart(weeklyCanvas, {
+          type: 'bar',
+          data: { labels, datasets: [{ label: 'Milk Collected (L)', data: series, backgroundColor: 'rgba(14,165,164,0.85)' }] },
+          options: { responsive: true, plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true}} }
+        });
+      } else {
+        // show empty placeholder
+        document.getElementById('weekly-empty').classList.remove('hidden');
+      }
+
+      // Milk type chart
+      if (milkTypeData.length >= 1) {
+        document.getElementById('type-empty').classList.add('hidden');
+        const labels = ['Cow (Jersey)','Cow (HF)','Buffalo','Goat'];
+        // pad/truncate
+        const series = labels.map((l,i) => milkTypeData[i] ?? 0);
+        milkChart = new Chart(typeCanvas, {
+          type: 'pie',
+          data: { labels, datasets: [{ data: series, backgroundColor: ['#2563eb','#06b6d4','#f59e0b','#ef4444'] }] },
+          options: { responsive: true }
+        });
+      } else {
+        document.getElementById('type-empty').classList.remove('hidden');
+      }
+    }
+
+    /**************************************************************
+     * Small helpers: clock, modal, copy, voice
+     **************************************************************/
+    function updateClock() {
+      const now = new Date();
+      const txt = now.toLocaleString('en-IN', { weekday:'short', year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
+      const el = document.getElementById('live-clock');
+      if (el) el.textContent = txt;
+    }
+
+    function showModal(message) {
+      document.getElementById('alert-message').textContent = message;
+      document.getElementById('alert-modal').classList.remove('hidden');
+      document.getElementById('alert-modal').style.display = 'flex';
+    }
+    function closeModal() {
+      document.getElementById('alert-modal').classList.add('hidden');
+      document.getElementById('alert-modal').style.display = 'none';
+    }
+
+    function copyLink() {
+      const dummyLink = 'https://milk-trace.example/scan?data=' + btoa(JSON.stringify(traceabilityData));
+      navigator.clipboard?.writeText(dummyLink).then(() => showModal('Traceability link copied to clipboard!'))
+        .catch(() => showModal('Could not copy link. Please copy manually: ' + dummyLink));
+    }
+
+    function speak(text) {
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'en-US';
+        window.speechSynthesis.speak(u);
+      }
+    }
+
+    /**************************************************************
+     * Timeline generation when QR is clicked (keeps original feel)
+     **************************************************************/
+    function generateTimeline(journey) {
+      const container = document.getElementById('milk-journey-timeline');
+      container.innerHTML = '';
+      if (!journey || !journey.length) {
+        container.innerHTML = '<div class="empty-state">Traceability timeline will appear here after scanning a QR code.</div>';
+        return;
+      }
+      journey.forEach((item, idx) => {
+        const itemDiv = document.createElement('div');
+        itemDiv.className = 'timeline-item flex flex-col md:flex-row items-center gap-4';
+        const left = document.createElement('div');
+        left.className = 'w-full md:w-5/12 text-right p-3 rounded bg-gray-50';
+        left.innerHTML = <h5 class="font-semibold">${item.stage}</h5><p class="text-sm text-gray-500">${item.date}</p>;
+        const right = document.createElement('div');
+        right.className = 'w-full md:w-5/12 text-left p-3 rounded bg-white';
+        right.innerHTML = <p class="text-sm">${item.details}</p>;
+        if (idx % 2 === 0) { itemDiv.appendChild(left); itemDiv.appendChild(right); }
+        else { itemDiv.appendChild(right); itemDiv.appendChild(left); }
+        container.appendChild(itemDiv);
+      });
+    }
+
+    /**************************************************************
+     * Demo helper: add some demo data (you can remove this function)
+     * Call refreshDemoData() from console for testing.
+     **************************************************************/
+    function refreshDemoData() {
+      // sample data - use when you want to populate for testing
+      dashboardData.admin.farmers = Math.floor(Math.random()*200) + 50;
+      dashboardData.admin.dailyCollection = Math.floor(Math.random()*8000) + 200;
+      dashboardData.admin.billsGenerated = Math.floor(Math.random()*120);
+      dashboardData.admin.activeAlerts = Math.floor(Math.random()*5);
+      dashboardData.admin.weeklyCollection = [4500,5200,4800,5000,5300,4900,5600];
+      dashboardData.admin.milkType = [40,25,30,5];
+
+      dashboardData.storage.tanks = [
+        { id:'001', temp:5.2, humidity:72, volume:850, status:'Cooling', alert:false},
+        { id:'002', temp:3.1, humidity:70, volume:140, status:'Active', alert:true},
+      ];
+
+      dashboardData.farmerEntries = [
+        {date:'2025-09-15', qty:18, status:'Paid', amount:720},
+        {date:'2025-09-14', qty:14, status:'Pending', amount:560}
+      ];
+
+      dashboardData.transportVehicles = [
+        {id:'TN-01-AB-1234', route:'Village A - Plant', temp:4.2, status:'En Route'}
+      ];
+
+      dashboardData.processingBatches = [
+        {id:'BT-20250915-01', source:'Tank 1,2', lab:'Passed', type:'Pasteurization', status:'Completed'}
+      ];
+
+      // sample traceability
+      traceabilityData.farmerOrigin = 'F-017 (Rama Rao)';
+      traceabilityData.collectionDate = '2025-09-15 18:00';
+      traceabilityData.parameters = 'Fat: 4.5% • SNF: 8.6';
+      traceabilityData.processingDetails = 'Pasteurized at 72°C';
+      traceabilityData.nutrition = 'Protein 3.2g';
+      traceabilityData.expiry = '2025-09-18';
+      traceabilityData.transport = 'Vehicle: TN-01-AB-1234';
+
+      // a short journey
+      const journey = [
+        {stage:'Farmer Collection', details:'Collected from F-017', date:'Sep 15, 18:00'},
+        {stage:'Storage', details:'Transferred to Tank 002 (3.5°C)', date:'Sep 15, 19:10'},
+        {stage:'Processing', details:'Assigned to batch BT-20250915-01', date:'Sep 16, 06:00'},
+      ];
+
+      generateTimeline(journey);
+      updateDashboardValues();
+      showModal('Demo data loaded (for testing).');
+    }
+
+    /**************************************************************
+     * Event listeners & initial setup
+     **************************************************************/
+    document.addEventListener('DOMContentLoaded', () => {
+      // query elements
+      const navLinks = document.querySelectorAll('.nav-link');
+      const sections = document.querySelectorAll('.dashboard-section');
+      const navToggle = document.getElementById('nav-toggle');
+      const navMenu = document.getElementById('nav-menu');
+      const qrImage = document.getElementById('qr-image');
+
+      // nav links behaviour
+      navLinks.forEach(link => {
+        link.addEventListener('click', (e) => {
+          e.preventDefault();
+          const target = link.getAttribute('href') || '#admin';
+          sections.forEach(s => s.classList.remove('active'));
+          const sel = document.querySelector(target);
+          if (sel) sel.classList.add('active');
+          navLinks.forEach(l => l.classList.remove('bg-white/10'));
+          link.classList.add('bg-white/10');
+        });
+      });
+
+      // small handlers
+      document.getElementById('refresh-data').addEventListener('click', () => {
+        // you can decide whether to refresh with demo or real
+        refreshDemoData();
+      });
+
+      // search filters
+      document.getElementById('farmer-search').addEventListener('input', (e) => {
+        const q = e.target.value.toLowerCase();
+        const rows = document.querySelectorAll('#farmer-table tbody tr');
+        rows.forEach(r => r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none');
+      });
+      document.getElementById('transport-search').addEventListener('input', (e) => {
+        const q = e.target.value.toLowerCase();
+        const rows = document.querySelectorAll('#transport-table tbody tr');
+        rows.forEach(r => r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none');
+      });
+      document.getElementById('processing-search').addEventListener('input', (e) => {
+        const q = e.target.value.toLowerCase();
+        const rows = document.querySelectorAll('#processing-table tbody tr');
+        rows.forEach(r => r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none');
+      });
+
+      // QR click - populate traceability only when we have data
+      qrImage.addEventListener('click', () => {
+        if (!traceabilityData.farmerOrigin) {
+          showModal('No traceability data available. Add or refresh data first.');
+          return;
+        }
+        document.getElementById('farmer-origin-data').textContent = traceabilityData.farmerOrigin;
+        document.getElementById('collection-date-data').textContent = traceabilityData.collectionDate;
+        document.getElementById('parameters-data').textContent = traceabilityData.parameters;
+        document.getElementById('processing-data').textContent = traceabilityData.processingDetails;
+        document.getElementById('nutrition-data').textContent = traceabilityData.nutrition;
+        document.getElementById('expiry-data').textContent = traceabilityData.expiry;
+        document.getElementById('traceability-results').classList.remove('hidden');
+        // generate sample timeline if journey data exists (we used refreshDemoData for demo)
+        // If you have real journeyData, pass it instead
+      });
+
+      // initial clock + UI
+      updateClock();
+      setInterval(updateClock, 1000);
+
+      // initial rendering (empty)
+      updateDashboardValues();
+    });
+
+    // expose refreshDemoData to global for easy testing from console
+    window.refreshDemoData = refreshDemoData;
+    window.updateDashboardValues = updateDashboardValues;
+    window.dashboardData = dashboardData;
+
+  </script>
+
+</body>
+</html>
